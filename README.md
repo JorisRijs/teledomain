@@ -53,6 +53,34 @@ Existing captures (classic pcap, not pcapng) can be loaded on any platform:
 ./teledomain import -db data/telescope.duckdb capture.pcap
 ```
 
+## Answer DNS queries
+
+Set `TELEDOMAIN_DNS_IP` to make `capture` also answer DNS queries (UDP, over
+IPv4), so that visitors looking up a name end up at this machine:
+
+```sh
+sudo TELEDOMAIN_DNS_IP=203.0.113.10 TELEDOMAIN_DNS_DOMAINS=example.org \
+  ./teledomain capture -i eth0
+```
+
+| Variable | Purpose |
+|---|---|
+| `TELEDOMAIN_DNS_IP` | IPv4 address to answer with. DNS is off when this is not set. |
+| `TELEDOMAIN_DNS_DOMAINS` | Comma-separated domains to answer for, each including all subdomains. Other names are refused. When not set, every name is answered. |
+| `TELEDOMAIN_DNS_LISTEN` | Address to listen on, default `:53`. |
+
+An A query returns the address. An MX record can only contain a host name, so an
+MX query returns the queried name itself, together with its A record. Other
+record types get an empty answer.
+
+- Resolvers only ask this server once the domain's NS records, set at your
+  registrar, point to it.
+- If port 53 is already in use, it is often by systemd-resolved. Set
+  `TELEDOMAIN_DNS_LISTEN` to the interface's own address, such as
+  `10.0.0.5:53`. Behind NAT that differs from the public address.
+- Queries are stored like all other traffic. The replies are outgoing, so they
+  are not.
+
 ## Set up the sensor
 
 **Keep it silent.** The host's kernel answers probes with TCP resets and ICMP
@@ -69,6 +97,9 @@ table inet telescope {
     }
 }
 ```
+
+To answer DNS queries, add `iifname "eth0" udp dport 53 accept` above the drop
+rule. The sensor is then no longer passive on that port.
 
 This also blocks SSH on `eth0`, so allow your own address first if that is your
 only way in.
