@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/JorisRijs/teledomain/internal/capture"
+	"github.com/JorisRijs/teledomain/internal/dns"
 	"github.com/JorisRijs/teledomain/internal/spool"
 	"github.com/JorisRijs/teledomain/internal/store"
 )
@@ -27,6 +29,11 @@ const usage = `Usage:
   teledomain import [-db file] <pcap>...      load existing pcap files
 
 Run 'teledomain <command> -h' for the flags of a command.
+
+Environment, for capture:
+  TELEDOMAIN_DNS_IP       answer DNS A and MX queries with this IPv4 address (default: no DNS)
+  TELEDOMAIN_DNS_DOMAINS  comma-separated domains to answer for, including subdomains (default: any)
+  TELEDOMAIN_DNS_LISTEN   UDP address to listen on (default ":53")
 `
 
 const (
@@ -99,6 +106,11 @@ func runCapture(ctx context.Context, args []string) error {
 	}
 	defer dir.Close()
 
+	responder, err := dnsFromEnv()
+	if err != nil {
+		return err
+	}
+
 	l := loader{dir: dir, db: *db, archive: *archive, damaged: filepath.Join(*spoolPath, "damaged")}
 	sealed := make(chan struct{}, 1)
 	sealed <- struct{}{} // pick up segments left by a previous run
@@ -109,10 +121,31 @@ func runCapture(ctx context.Context, args []string) error {
 		l.run(sealed, captureDone)
 	}()
 
+	if responder != nil {
+		go responder.Serve(ctx)
+	}
+
 	err = capture.Run(ctx, cfg, dir, sealed)
 	close(captureDone)
 	<-loaderDone
 	return err
+}
+
+// dnsFromEnv returns nil if the DNS responder is not enabled.
+func dnsFromEnv() (*dns.Server, error) {
+	v := os.Getenv("TELEDOMAIN_DNS_IP")
+	if v == "" {
+		return nil, nil
+	}
+	ip, err := netip.ParseAddr(v)
+	if err != nil {
+		return nil, fmt.Errorf("TELEDOMAIN_DNS_IP: %w", err)
+	}
+	listen := os.Getenv("TELEDOMAIN_DNS_LISTEN")
+	if listen == "" {
+		listen = ":53"
+	}
+	return dns.Listen(listen, ip, strings.Split(os.Getenv("TELEDOMAIN_DNS_DOMAINS"), ","))
 }
 
 // loader moves sealed segments from the spool into the database. Failures
