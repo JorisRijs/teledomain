@@ -35,6 +35,9 @@ docker run -d --name teledomain --restart unless-stopped \
   teledomain capture -i eth0
 ```
 
+To run it on a small Azure VM with the database in a storage account, see
+[deploy/azure](deploy/azure/README.md).
+
 The collector exits when it can no longer capture, for example when the
 interface goes down, so run it under something that restarts it.
 

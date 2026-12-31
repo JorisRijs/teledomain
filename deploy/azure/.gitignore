@@ -1,0 +1,6 @@
+# State and tfvars contain the storage key and your IP address.
+/build/
+/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
