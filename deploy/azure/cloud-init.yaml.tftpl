@@ -104,15 +104,16 @@ write_files:
     content: |
       [Unit]
       Description=Configure LZ4 zram swap
+      # No After=local-fs.target: that waits for /tmp, which waits for swap.target.
       DefaultDependencies=no
-      After=local-fs.target
       Before=swap.target
 
       [Service]
       Type=oneshot
       RemainAfterExit=yes
-      ExecStart=/bin/sh -ec 'modprobe zram; zramctl --reset /dev/zram0 2>/dev/null || true; zramctl /dev/zram0 --algorithm lz4 --size 256M; mkswap -L zram0 /dev/zram0; swapon -p 100 /dev/zram0'
-      ExecStop=/bin/sh -ec 'swapoff /dev/zram0 || true; zramctl --reset /dev/zram0 || true'
+      # Do not use zramctl --reset: it also removes the device.
+      ExecStart=/bin/sh -ec 'modprobe zram; zramctl /dev/zram0 --algorithm lz4 --size 256M; mkswap -L zram0 /dev/zram0; swapon -p 100 /dev/zram0'
+      ExecStop=/bin/sh -ec 'swapoff /dev/zram0 || true; modprobe -r zram || true'
 
       [Install]
       WantedBy=swap.target
