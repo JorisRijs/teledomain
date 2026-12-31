@@ -186,6 +186,7 @@ resource "azurerm_linux_virtual_machine" "main" {
     share           = azurerm_storage_share.data.name
     binary_sha256   = filesha256(local.binary)
     dns_ip          = azurerm_public_ip.main.ip_address
+    dns_domains     = var.dns_domains
     # The last two are Azure's DNS/DHCP/agent endpoint and metadata service.
     exclude_nets = concat(data.azurerm_network_service_tags.storage.ipv4_cidrs,
     [local.vnet, "168.63.129.16", "169.254.169.254"])

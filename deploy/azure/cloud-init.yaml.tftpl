@@ -186,7 +186,10 @@ write_files:
       done < /etc/teledomain/exclude
       # Package mirrors, so that updates do not end up in the database.
       for host in $(grep -rhoE 'https?://[^/ ]+' /etc/apt/sources.list /etc/apt/sources.list.d /etc/apt/mirrors 2>/dev/null | sed 's|.*://||' | sort -u); do
-        for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
+        # apt downloads from the server in the SRV record, if there is one. The
+        # name of Azure's mirror has no address of its own.
+        srv="$(resolvectl query --legend=no --type=SRV "_http._tcp.$host" 2>/dev/null | awk '$3 == "SRV" {print $7}')"
+        for ip in $(for name in "$host" $srv; do getent ahostsv4 "$name" || true; done | awk '{print $1}' | sort -u); do
           set -- "$@" -exclude-net "$ip"
         done
       done
@@ -209,8 +212,8 @@ write_files:
     content: |
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
-      Unattended-Upgrade::Automatic-Reboot "true";
-      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+      // A reboot interrupts capture, so the operator does it: see README.md.
+      Unattended-Upgrade::Automatic-Reboot "false";
 
   - path: /etc/systemd/system/teledomain.service
     permissions: "0644"
@@ -231,8 +234,10 @@ write_files:
       PrivateTmp=yes
       StateDirectory=teledomain
       ReadWritePaths=/data
-      # Every DNS name resolves to the sensor's own public address.
+      # Names under these domains resolve to the sensor's own public address;
+      # all others are refused.
       Environment=TELEDOMAIN_DNS_IP=${dns_ip}
+      Environment=TELEDOMAIN_DNS_DOMAINS=${join(",", dns_domains)}
       Environment=GOMEMLIMIT=220MiB
       Environment=GOGC=100
       Environment=GOMAXPROCS=1

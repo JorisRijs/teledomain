@@ -39,3 +39,14 @@ variable "share_quota_gb" {
   type        = number
   default     = 100
 }
+
+variable "dns_domains" {
+  description = "Domains the sensor answers DNS queries for, including all subdomains. Other names are refused."
+  type        = list(string)
+
+  # An empty list would make the collector answer for every name.
+  validation {
+    condition     = length(var.dns_domains) > 0 && alltrue([for d in var.dns_domains : can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9-]+$", d))])
+    error_message = "List at least one domain, in lower case and without a trailing dot, such as \"example.org\"."
+  }
+}

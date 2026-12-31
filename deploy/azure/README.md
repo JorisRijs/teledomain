@@ -14,8 +14,9 @@ and the database stays. It uses an ephemeral local OS disk (rebootable, not
 stop-deallocatable), LZ4 zram plus a fallback swapfile on the local temp SSD,
 does not run SSH, and answers no unsolicited packets except DNS queries.
 
-Every DNS name resolves (A query, UDP or TCP) to the VM's own public address,
-which Terraform fills in from `azurerm_public_ip.main`. To delegate a domain to
+Names under `dns_domains` resolve (A query, UDP or TCP) to the VM's own public
+address, which Terraform fills in from `azurerm_public_ip.main`. Queries for
+other names are refused. To delegate a domain to
 the VM, register `ns1` and `ns2` under it with that address at the registrar,
 and set them as its name servers.
 
@@ -27,6 +28,7 @@ Needs Terraform, Docker, and `az login`. Create `terraform.tfvars`:
 subscription_id     = "..."
 operator_ip         = "..."               # your public IPv4 address
 ssh_public_key_path = "~/.ssh/id_rsa.pub" # required by Azure, not used
+dns_domains         = ["example.org"]     # the domains delegated to the VM
 ```
 
 ```sh
@@ -60,8 +62,15 @@ az vm run-command invoke -g rg-sensor -n vm-sensor --command-id RunShellScript \
   --scripts 'journalctl -u teledomain -n 20 --no-pager' --query 'value[0].message' -o tsv
 ```
 
-Security updates install automatically; the VM reboots at 04:00 UTC when one
-requires it. That gap is visible in the `segments` table.
+Security updates install automatically, but the VM never reboots by itself.
+Kernel updates only take effect after a reboot, so do one now and then:
+
+```sh
+az vm restart -g rg-sensor -n vm-sensor
+```
+
+That gap is visible in the `segments` table. To see whether a reboot is pending,
+run `ls /var/run/reboot-required` through the agent as above.
 
 ## What is not recorded
 
