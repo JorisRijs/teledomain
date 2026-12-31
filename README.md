@@ -58,8 +58,8 @@ Existing captures (classic pcap, not pcapng) can be loaded on any platform:
 
 ## Answer DNS queries
 
-Set `TELEDOMAIN_DNS_IP` to make `capture` also answer DNS queries (UDP, over
-IPv4), so that visitors looking up a name end up at this machine:
+Set `TELEDOMAIN_DNS_IP` to make `capture` also answer DNS queries (UDP and
+TCP, over IPv4), so that visitors looking up a name end up at this machine:
 
 ```sh
 sudo TELEDOMAIN_DNS_IP=203.0.113.10 TELEDOMAIN_DNS_DOMAINS=example.org \
@@ -73,11 +73,13 @@ sudo TELEDOMAIN_DNS_IP=203.0.113.10 TELEDOMAIN_DNS_DOMAINS=example.org \
 | `TELEDOMAIN_DNS_LISTEN` | Address to listen on, default `:53`. |
 
 An A query returns the address. An MX record can only contain a host name, so an
-MX query returns the queried name itself, together with its A record. Other
-record types get an empty answer.
+MX query returns the queried name itself, together with its A record. NS
+and SOA queries for a domain name `ns1` and `ns2` under that domain. Other record
+types get an empty answer.
 
-- Resolvers only ask this server once the domain's NS records, set at your
-  registrar, point to it.
+- Resolvers only ask this server once the domain is delegated to it: at your
+  registrar, register `ns1` and `ns2` under the domain with this address, and set
+  them as its name servers.
 - If port 53 is already in use, it is often by systemd-resolved. Set
   `TELEDOMAIN_DNS_LISTEN` to the interface's own address, such as
   `10.0.0.5:53`. Behind NAT that differs from the public address.
@@ -101,8 +103,8 @@ table inet telescope {
 }
 ```
 
-To answer DNS queries, add `iifname "eth0" udp dport 53 accept` above the drop
-rule. The sensor is then no longer passive on that port.
+To answer DNS queries, add
+`iifname "eth0" meta l4proto { tcp, udp } th dport 53 accept` above the drop rule. The sensor is then no longer passive on that port.
 
 This also blocks SSH on `eth0`, so allow your own address first if that is your
 only way in.

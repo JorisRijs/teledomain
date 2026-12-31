@@ -148,7 +148,7 @@ write_files:
           iifname "lo" notrack
           # AF_PACKET captures incoming frames before netfilter. Dropping bare
           # TCP SYNs here skips conntrack and routing for unsolicited scans.
-          iifname != "lo" tcp flags & (fin|syn|rst|ack) == syn drop
+          iifname != "lo" tcp dport != 53 tcp flags & (fin|syn|rst|ack) == syn drop
         }
         chain output {
           type filter hook output priority raw; policy accept;
@@ -158,7 +158,7 @@ write_files:
           type filter hook input priority filter; policy drop;
           iifname "lo" accept
           ct state established,related accept
-          udp dport 53 accept
+          meta l4proto { tcp, udp } th dport 53 accept
         }
       }
 

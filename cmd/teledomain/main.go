@@ -33,7 +33,7 @@ Run 'teledomain <command> -h' for the flags of a command.
 Environment, for capture:
   TELEDOMAIN_DNS_IP       answer DNS A and MX queries with this IPv4 address (default: no DNS)
   TELEDOMAIN_DNS_DOMAINS  comma-separated domains to answer for, including subdomains (default: any)
-  TELEDOMAIN_DNS_LISTEN   UDP address to listen on (default ":53")
+  TELEDOMAIN_DNS_LISTEN   UDP and TCP address to listen on (default ":53")
 `
 
 const (

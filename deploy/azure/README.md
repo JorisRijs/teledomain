@@ -14,8 +14,10 @@ and the database stays. It uses an ephemeral local OS disk (rebootable, not
 stop-deallocatable), LZ4 zram plus a fallback swapfile on the local temp SSD,
 does not run SSH, and answers no unsolicited packets except DNS queries.
 
-Every DNS name (A query, UDP) resolves to the VM's own public address, which
-Terraform fills in from `azurerm_public_ip.main`.
+Every DNS name resolves (A query, UDP or TCP) to the VM's own public address,
+which Terraform fills in from `azurerm_public_ip.main`. To delegate a domain to
+the VM, register `ns1` and `ns2` under it with that address at the registrar,
+and set them as its name servers.
 
 ## Deploy
 
