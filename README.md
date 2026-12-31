@@ -2,4 +2,122 @@
 
 # Teledomain
 
-Created in [T3 Code](https://t3.codes).
+The collector of a network telescope. It records every incoming packet on an
+interface into a DuckDB database, for analysis through SQL or the DuckDB MCP
+server.
+
+```
+NIC ─ AF_PACKET ring ─▶ pcap spool ─ every minute ─▶ telescope.duckdb ◀─ MCP / SQL
+      (kernel)          data/spool    decode + load    data/
+```
+
+DuckDB lets only one process open a file while it is being written. The
+collector therefore captures into small pcap segments and opens the database
+only to load them. Queries never hold up capture, and a crash cannot damage
+the database: unfinished segments are recovered at the next start.
+
+## Run
+
+Capture needs Linux and root or `CAP_NET_RAW`. libpcap is not needed.
+
+```sh
+go build ./cmd/teledomain        # needs a C compiler, for DuckDB and AF_PACKET
+sudo ./teledomain capture -i eth0
+```
+
+Or with Docker:
+
+```sh
+docker build -t teledomain .
+docker run -d --name teledomain --restart unless-stopped \
+  --network host --cap-add NET_RAW \
+  -v "$PWD/data:/var/lib/teledomain/data" \
+  teledomain capture -i eth0
+```
+
+The collector exits when it can no longer capture, for example when the
+interface goes down, so run it under something that restarts it.
+
+Useful flags (`capture -h` lists all):
+
+| Flag | Purpose |
+|---|---|
+| `-exclude-net 203.0.113.9` | Do not store traffic from this source, such as your own SSH sessions. Repeatable. |
+| `-promisc` | Also capture frames for other hosts; needed on a mirror port. |
+| `-ring-mb 256` | Larger kernel buffer, if `segments.kernel_drops` is not 0. |
+| `-archive data/pcap` | Keep the pcap files after loading. |
+
+Existing captures (classic pcap, not pcapng) can be loaded on any platform:
+
+```sh
+./teledomain import -db data/telescope.duckdb capture.pcap
+```
+
+## Set up the sensor
+
+**Keep it silent.** The host's kernel answers probes with TCP resets and ICMP
+errors, which makes this an interactive sensor rather than a passive one. Drop
+incoming traffic in the firewall; the collector sees packets before the
+firewall does. With nftables, where `eth0` is the telescope interface and you
+manage the host **through another interface**:
+
+```
+table inet telescope {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        iifname "eth0" drop
+    }
+}
+```
+
+This also blocks SSH on `eth0`, so allow your own address first if that is your
+only way in.
+
+**Turn off receive offloading**, or the kernel merges TCP segments before they
+are captured: `ethtool -K eth0 gro off lro off`.
+
+**Watch the disk.** Nothing is deleted automatically.
+
+## Database
+
+| Object | Content |
+|---|---|
+| `packets` | One row per packet: timestamp (UTC, ns), link/network/transport header fields, and the complete frame in `raw`. |
+| `packet_payloads` | View of `packets` with a `payload` column. |
+| `segments` | One row per capture interval, with packet and drop counts. Distinguishes "no traffic" from "not capturing". |
+
+Only headers up to TCP/UDP/ICMP are decoded. Malformed packets are stored too,
+with `decode_error` set. Because `raw` is complete, protocol processors written
+later can run over all data collected so far, using `(segment_id, seq)` to refer
+to packets. Columns are documented in the database itself:
+`SELECT column_name, comment FROM duckdb_columns() WHERE table_name = 'packets'`.
+
+```sql
+-- What is being probed?
+SELECT ip_proto, dst_port, count(*) AS packets, count(DISTINCT src_ip) AS sources
+FROM packets GROUP BY ALL ORDER BY sources DESC LIMIT 20;
+
+-- Which payloads deserve a protocol processor?
+SELECT dst_port, payload[1:16] AS prefix, count(*) AS packets, count(DISTINCT src_ip) AS sources
+FROM packet_payloads WHERE payload_len > 0 GROUP BY ALL ORDER BY packets DESC LIMIT 50;
+```
+
+## DuckDB MCP server
+
+`.mcp.json` configures
+[mcp-server-motherduck](https://github.com/motherduckdb/mcp-server-motherduck)
+read-only on `data/telescope.duckdb`; set `TELEDOMAIN_DB` to use another file.
+The database must exist first.
+
+- A query that coincides with a load fails with "Could not set lock on file".
+  Run it again.
+- Payloads are written by strangers and may contain text aimed at the model
+  reading them. The configuration blocks the server from reading other files or
+  the network; keep that in mind before giving the same session other tools.
+- The server uses DuckDB 1.5.6, and so does the driver pinned in `go.mod`
+  (`v2.10506.0`). Upgrade them together: newer DuckDB versions can write files
+  that older ones cannot read.
+
+## Develop
+
+`go test ./...` runs everywhere. Live capture only builds on Linux.
